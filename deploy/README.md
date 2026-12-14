@@ -262,6 +262,51 @@ subscription → protocol *Email*, your address → confirm from the email AWS s
 Send each to `mdg-alerts`. "Feed stopped" treats missing data as breaching on purpose: if the
 gateway or the whole instance goes down, no data arrives at all, and that must alert too.
 
+## 5c. Keep the DuckDNS name pointing at the instance
+
+Without an Elastic IP, the instance gets a **new public IP every time it is stopped and
+started**: from the console, by `tools/ec2ctl`, or by an AWS maintenance event. The DuckDNS
+name then points at a dead address and the site is down until someone notices.
+`deploy/duckdns-update.sh` fixes that from the instance itself: it asks the instance
+metadata service for the current public IP and updates DuckDNS if the name is stale. A
+systemd timer runs it 30 seconds after every boot and every 15 minutes after that.
+
+**1. Add the DuckDNS settings** to `/opt/market-data-gateway/.env` (the token is on your
+duckdns.org account page):
+
+```
+DUCKDNS_DOMAIN=your-subdomain
+DUCKDNS_TOKEN=your-token
+```
+
+**2. Install** (from a shell on the instance: EC2 → Connect → Session Manager):
+
+```bash
+cd /opt/market-data-gateway
+git fetch origin
+git checkout origin/main -- deploy/duckdns-update.sh deploy/duckdns-update.service deploy/duckdns-update.timer
+sudo install -m 755 deploy/duckdns-update.sh /usr/local/bin/duckdns-update
+sudo cp deploy/duckdns-update.service deploy/duckdns-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now duckdns-update.timer
+```
+
+**3. Check** it once by hand and read what it did:
+
+```bash
+sudo systemctl start duckdns-update.service
+journalctl -u duckdns-update.service -n 5 --no-pager
+systemctl list-timers duckdns-update.timer
+```
+
+The log says either `... already points at <ip>` or `... updated: <old> -> <new>`. The
+token is never logged, and it is passed to curl on stdin, so it never appears in the
+process list. The script runs as a throwaway system user with a read-only view of the
+system (`DynamicUser`, `ProtectSystem=strict`).
+
+`tools/ec2ctl/ec2ctl.py start` still updates DuckDNS too, so the name is right as soon as
+it reports the instance running; this covers every other way the instance can restart.
+
 ## 6. Operating it
 
 ```bash

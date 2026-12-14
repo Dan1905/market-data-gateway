@@ -1,0 +1,13 @@
+# Fires duckdns-update.service 30 seconds after every boot, then every 15 minutes.
+# The boot run is the one that matters (a stop/start is what changes the IP); the
+# periodic run repairs the record if it was ever changed by hand or by another tool.
+
+[Unit]
+Description=Keep the DuckDNS name pointing at this instance
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

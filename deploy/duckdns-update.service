@@ -1,0 +1,22 @@
+# Runs deploy/duckdns-update.sh once. Started by duckdns-update.timer, not enabled on its own.
+# Install steps: deploy/README.md, "Keep the DuckDNS name pointing at the instance".
+
+[Unit]
+Description=Point the DuckDNS name at this instance's public IP
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# DUCKDNS_DOMAIN and DUCKDNS_TOKEN live with the stack's other settings. systemd reads the
+# file as root before starting the script, so .env can stay readable by its owner only.
+EnvironmentFile=/opt/market-data-gateway/.env
+ExecStart=/usr/local/bin/duckdns-update
+
+# The script needs network access and nothing else: run it as a throwaway user with a
+# read-only view of the system.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
