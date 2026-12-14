@@ -143,3 +143,28 @@ jobs:
           docker logs smoke
           docker rm -f smoke
           exit 1
+
+  # ---------------------------------------------------------------------------
+  # infra/: format, validate and the offline security tests. No AWS credentials exist
+  # in this job; the tests use Terraform's mock provider, so nothing can reach AWS.
+  # ---------------------------------------------------------------------------
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: infra
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: terraform test

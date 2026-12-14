@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars (gitignored) and fill in. The values are specific to one AWS
+# account, which is why the real file stays out of the repository.
+
+region = "eu-north-1"
+
+# Exact subject from CloudTrail; see deploy/README.md, "Check the exact sub".
+github_oidc_subject = "repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:production"
+
+# --- Only when adopting the resources made in the console (the first time) ---
+import_existing            = true
+existing_instance_id       = "i-..."
+existing_security_group_id = "sg-..."
+
+# Must match the running instance, or the plan shows it being replaced:
+ssh_key_name         = null # the key pair name if the instance was launched with one
+root_volume_size_gib = 16   # the instance's actual disk size
+
+# cloudwatch_metrics = true

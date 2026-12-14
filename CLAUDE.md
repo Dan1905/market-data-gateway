@@ -164,6 +164,19 @@ Uses a fresh `boto3.session.Session`, never the module default (it cached test c
 and sent them to real AWS), and passes `AWS_REGION` explicitly (boto3 alone reads only
 `AWS_DEFAULT_REGION`). `stop` requires `--yes`.
 
+## infra (Terraform)
+
+The AWS setup (instance, security group, the three IAM identities, the GitHub OIDC provider)
+as code; it was built in the console first and is adopted with `import` blocks gated by
+`import_existing`. Never run it against the real account yourself: the user imports with
+their own admin credentials (`infra/README.md`). `terraform test` uses the mock provider
+and runs in CI with no AWS credentials. Rules it enforces: only 80/443 inbound (22 refused by
+validation), IMDSv2 + hop limit 2, deploy-role trust `StringEquals` on the exact subject,
+policies scoped to this instance. `ignore_changes` on the AMI (a new Ubuntu image must not
+replace the server) and on the security group's name/description (AWS cannot rename one).
+No `aws_iam_access_key`, ever: the secret would be stored in the state file.
+Run Terraform via `docker run hashicorp/terraform:1.17.3` (not installed on this machine).
+
 ## README diagrams
 
 The README shows **images**, not live Mermaid blocks: GitHub's Mermaid embedding failed for

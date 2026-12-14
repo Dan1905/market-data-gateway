@@ -1,0 +1,7 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Account-specific values (instance and group IDs, the OIDC subject)
+terraform.tfvars

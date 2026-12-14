@@ -414,6 +414,9 @@ Paste the contents of `~/.ssh/mdg-deploy` (the private half) into `EC2_SSH_KEY`.
 
 ### Deploying without SSH: Systems Manager + OIDC (recommended)
 
+> The same setup is also written as Terraform in [`infra/`](../infra/README.md), which can
+> adopt what these console steps create or build it all in a new account.
+
 By default the deploy step logs in over SSH, which means GitHub's runners must be able to
 reach port 22. They connect from a large, changing set of addresses, so in practice port 22
 ends up open to the whole internet. Systems Manager (SSM) removes that: the pipeline asks
