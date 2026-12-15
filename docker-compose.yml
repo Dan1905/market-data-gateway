@@ -139,6 +139,43 @@ services:
   # with their `X-Exception-Message` headers IS the demonstration. It needs no data-plane
   # HTTP endpoint on the gateway, which would turn an integration gateway into a product.
   # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # candle-service: a separate consumer of normalized-market-data that publishes
+  # one-minute OHLCV candles to candles-1m (compacted). It shows the topic contract
+  # working for a real consumer while the gateway itself stays pure middleware.
+  # Plain Java + the Kafka client, no Spring, no published port: only its own
+  # health check reaches :8080 inside the container. See candle-service/README.md.
+  # ---------------------------------------------------------------------------
+  candle-service:
+    build:
+      context: ./candle-service
+    image: candle-service:latest
+    container_name: candle-service
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      # How long a late (backfilled) trade can still correct its candle; also how
+      # far back the input is re-read after a restart.
+      CANDLE_RETENTION: ${CANDLE_RETENTION:-PT1H}
+    # Measured: ~80 MB live; 99 MB peak holding 500,000 trades (5x the live rate) in the
+    # correction window. 112m keeps every limit in this file summed under 1 GB.
+    mem_limit: 112m
+    mem_reservation: 64m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
   console:
     image: redpandadata/console:v2.8.5
     container_name: redpanda-console

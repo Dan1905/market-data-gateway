@@ -20,3 +20,10 @@ services:
     # Never fall back to a stale local image: if the pull fails, fail the deploy loudly.
     pull_policy: always
     build: !reset null
+
+  # Same rule for the candle service. deploy.sh derives CANDLES_IMAGE from the gateway's
+  # image (same registry path + /candle-service, same tag), so one release is one tag.
+  candle-service:
+    image: ${CANDLES_IMAGE:?CANDLES_IMAGE must be set - deploy.sh writes it to .env}
+    pull_policy: always
+    build: !reset null

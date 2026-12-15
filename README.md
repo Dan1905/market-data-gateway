@@ -213,6 +213,11 @@ Console already gives for free. If you do want one, build it as a **separate con
 service** that reads `normalized-market-data` — that keeps the gateway pure and proves the
 output contract is consumable, which is a stronger demonstration anyway.
 
+[`candle-service/`](candle-service/README.md) is that kind of consumer: a separate, plain-Java
+service that turns the trades into one-minute OHLCV candles on a compacted `candles-1m`
+topic. It depends only on the published contract, never on the gateway's classes, and its
+build reads the contract's examples to prove it can parse them.
+
 ### Resilience guards the broker, not the parser
 
 The brief put Retry and the CircuitBreaker around payload parsing. They are on the Kafka
@@ -539,7 +544,8 @@ Two pieces of AWS tooling sit alongside it:
 | `market-data-gateway` | 400 MB | ~260 MB | ~280 MB heap ceiling at `MaxRAMPercentage=70`; peaked at 302 MB under a 6,000 events/s load test |
 | `console` | 128 MB | ~95 MB | Redpanda Console, stateless |
 | `caddy` | 32 MB | ~15 MB | TLS + basic auth (`--profile public`) |
-| **Total** | **880 MB** | **~640 MB** | limits stay under 1 GB so a spike cannot OOM-kill the broker |
+| `candle-service` | 112 MB | ~80 MB | plain Java, 40 MB heap; 99 MB peak with 500k trades in its correction window |
+| **Total** | **992 MB** | **~720 MB** | limits stay under 1 GB so a spike cannot OOM-kill the broker |
 
 Measured after a warm-up with all three feeds connected, at ~19 events/s: the whole stack
 uses **6.4% of one core** (gateway 4.4%, Redpanda 2.0%) and the topic grew by 483 bytes per
@@ -656,6 +662,8 @@ src/main/java/com/mdg/gateway/
 ├── venue/       One Venue per exchange: frame parsing, socket client, REST client
 └── web/         Replay endpoint, RFC 7807 errors, venue health
 
+candle-service/ Separate consumer: one-minute candles from the trade topic (plain Java, own build)
+infra/          The AWS setup as Terraform (adopts the console-built resources)
 tools/ec2ctl/    Python (boto3) script to start/stop the instance and keep DuckDNS current
 docs/diagrams/   README diagram sources (.mmd) and their rendered images
 ```

@@ -145,6 +145,56 @@ jobs:
           exit 1
 
   # ---------------------------------------------------------------------------
+  # candle-service/: its own Maven project (unit + Testcontainers + 85% gate), then
+  # the image build, so a broken Dockerfile shows up here rather than at release.
+  # ---------------------------------------------------------------------------
+  candles:
+    name: Candle service
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+          cache-dependency-path: candle-service/pom.xml
+
+      - name: Register JDK 21 toolchain
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/toolchains.xml <<XML
+          <?xml version="1.0" encoding="UTF-8"?>
+          <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0">
+            <toolchain>
+              <type>jdk</type>
+              <provides><version>21</version></provides>
+              <configuration><jdkHome>${JAVA_HOME}</jdkHome></configuration>
+            </toolchain>
+          </toolchains>
+          XML
+
+      - name: Test and verify
+        run: mvn $MAVEN_ARGS -f candle-service/pom.xml clean verify
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./candle-service
+          push: false
+          tags: candle-service:${{ github.sha }}
+          build-args: |
+            SKIP_TESTS=true
+          cache-from: type=gha,scope=candle-service
+          cache-to: type=gha,mode=max,scope=candle-service
+
+  # ---------------------------------------------------------------------------
   # infra/: format, validate and the offline security tests. No AWS credentials exist
   # in this job; the tests use Terraform's mock provider, so nothing can reach AWS.
   # ---------------------------------------------------------------------------

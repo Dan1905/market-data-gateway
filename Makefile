@@ -74,6 +74,9 @@ ps:  ## Show stack status and per-venue connection state
 topics:  ## Tail normalized events off the topic
 	docker exec redpanda rpk topic consume normalized-market-data
 
+candles:  ## Tail one-minute candles (latest version of each wins)
+	docker exec redpanda rpk topic consume candles-1m -f '%k  %v\n'
+
 dlq:  ## Show dead letters with their error headers
 	docker exec redpanda rpk topic consume market-data-dlq --print-headers -o :end -n 20
 

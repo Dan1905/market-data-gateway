@@ -93,6 +93,12 @@ jobs:
       - name: Verify
         run: mvn $MAVEN_ARGS clean verify
 
+      # The candle service is a separate Maven project with its own Testcontainers suite
+      # and coverage gate. Its contract test reads the gateway's asyncapi.yaml, so both
+      # are checked against the same commit.
+      - name: Verify candle service
+        run: mvn $MAVEN_ARGS -f candle-service/pom.xml clean verify
+
   # ---------------------------------------------------------------------------
   # Publish to GitHub Container Registry.
   # ---------------------------------------------------------------------------
@@ -139,6 +145,7 @@ jobs:
           echo "tag=$TAG"          >> "$GITHUB_OUTPUT"
           echo "image=$REPO:$TAG"  >> "$GITHUB_OUTPUT"
           echo "Image: $REPO:$TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Candle service: $REPO/candle-service:$TAG" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and push
         if: github.event_name != 'workflow_dispatch'
@@ -159,6 +166,27 @@ jobs:
             org.opencontainers.image.version=${{ steps.meta.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Same tag, path + /candle-service: deploy.sh derives this name from the gateway's, so
+      # one release is one tag. Its own cache scope, so the two builds don't evict each other.
+      # The first push creates a new GHCR package, which may start private: the instance
+      # pulls anonymously, so make it public once (repository -> Packages -> settings).
+      - name: Build and push candle service
+        if: github.event_name != 'workflow_dispatch'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./candle-service
+          push: true
+          platforms: linux/amd64
+          tags: ${{ steps.meta.outputs.repo }}/candle-service:${{ steps.meta.outputs.tag }}
+          build-args: |
+            SKIP_TESTS=true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=candle-service
+          cache-to: type=gha,mode=max,scope=candle-service
 
   # ---------------------------------------------------------------------------
   # Deploy to EC2.

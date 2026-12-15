@@ -1,0 +1,122 @@
+asyncapi: 3.0.0
+info:
+  title: candle-service
+  version: 1.0.0
+  description: |
+    One-minute OHLCV candles built from the gateway's `normalized-market-data` topic.
+
+    **Read it as a table, not a stream.** The topic is compacted and keyed by candle, and
+    a candle is republished whenever it changes (at most once a second while its minute is
+    busy, and again later if a recovered trade lands in it). The latest record for a key is
+    the candle. A consumer that wants only finished minutes can ignore keys whose
+    `closeTime` is in the future, but a later correction of a past minute is normal.
+
+    Every field is a pure function of the distinct trades in the minute, so the same trades
+    give the same candle whatever order they arrived in and however often they were
+    delivered (trades are deduplicated by the gateway's deterministic `eventId`).
+    Corrections are accepted for one hour (`CANDLE_RETENTION`); a trade older than that is
+    counted in `candles_trades_total{result="too_late"}` and not applied.
+
+servers:
+  local:
+    host: localhost:19092
+    protocol: kafka
+    description: Redpanda in the compose stack
+
+channels:
+  candles:
+    address: candles-1m
+    description: |
+      Compacted (`cleanup.policy=compact,delete`), 7-day retention, 3 partitions. Key:
+      `{exchange}:{symbol}:{openTime}`, e.g. `BINANCE:BTC-USD:2026-12-14T08:31:00Z`.
+    messages:
+      candle:
+        $ref: '#/components/messages/Candle'
+
+operations:
+  publishCandle:
+    action: send
+    channel:
+      $ref: '#/channels/candles'
+    messages:
+      - $ref: '#/channels/candles/messages/candle'
+
+components:
+  messages:
+    Candle:
+      name: Candle
+      title: One-minute candle
+      contentType: application/json
+      bindings:
+        kafka:
+          key:
+            type: string
+            examples: ['BINANCE:BTC-USD:2026-12-14T08:31:00Z']
+      payload:
+        $ref: '#/components/schemas/Candle'
+      examples:
+        - name: krakenMinute
+          payload:
+            exchange: KRAKEN
+            symbol: BTC-USD
+            interval: 1m
+            openTime: '2026-12-14T14:16:00Z'
+            closeTime: '2026-12-14T14:17:00Z'
+            open: 46903.6
+            high: 46911.2
+            low: 46898.1
+            close: 46907.0
+            volume: 1.84467320
+            quoteVolume: 86524.103841700
+            trades: 114
+            backfilledTrades: 0
+
+  schemas:
+    Candle:
+      type: object
+      required: [exchange, symbol, interval, openTime, closeTime, open, high, low, close, volume, quoteVolume, trades, backfilledTrades]
+      additionalProperties: false
+      properties:
+        exchange:
+          type: string
+          description: Venue, as in the trade contract (BINANCE, COINBASE, KRAKEN).
+        symbol:
+          type: string
+          description: |
+            Normalized instrument, as in the trade contract. With stablecoin collapsing on,
+            Binance BTCUSDT and BTCUSDC trades share one BTC-USD candle.
+        interval:
+          type: string
+          const: 1m
+        openTime:
+          type: string
+          format: date-time
+          description: Start of the minute (inclusive), from the venue's execution time.
+        closeTime:
+          type: string
+          format: date-time
+          description: End of the minute (exclusive).
+        open:
+          type: number
+          description: Price of the first trade by execution time, then trade id. Never arrival order.
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+          description: Price of the last trade by execution time, then trade id.
+        volume:
+          type: number
+          description: Sum of quantities, exact decimal (never via floating point).
+        quoteVolume:
+          type: number
+          description: Sum of price x quantity, exact. `quoteVolume / volume` is the VWAP.
+        trades:
+          type: integer
+          minimum: 1
+          description: Distinct trades in the minute.
+        backfilledTrades:
+          type: integer
+          minimum: 0
+          description: Of those, trades that arrived late (venue snapshot or gap recovery).

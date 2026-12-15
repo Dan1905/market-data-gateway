@@ -141,7 +141,12 @@ venues connected and ticks flowing.
 | market-data-gateway | 400 MB | 307 MB | 271 MB max heap, ~60 MB live |
 | console | 128 MB | 76 MB | stateless |
 | caddy | 32 MB | 15 MB | |
-| **Total** | **880 MB** | **~634 MB** | ~250 MB free on a 1 GB box |
+| candle-service | 112 MB | ~80 MB | 40 MB heap; 99 MB peak with 500k trades held |
+| **Total** | **992 MB** | **~714 MB** | ~170 MB free on a 1 GB box (plus swap) |
+
+The candle service was added later and measured separately (live feeds for its steady
+state, a 500,000-trade replay for its peak); the other rows are the 16 h measurement below.
+If memory gets tight, Console is the one service nothing depends on: `docker compose stop console`.
 
 Measured after 16h of continuous ingest, not at startup — Redpanda grows into its
 allocator. It reported 110 MB after a minute and 292 MB after 16h on the earlier
@@ -384,7 +389,7 @@ runs a full Maven build, which a 1 GB t3.micro cannot survive even with swap.
 
 | Trigger | What happens |
 |---|---|
-| push to `main` | verify → publish `ghcr.io/<owner>/<repo>:sha-abc1234`. No deploy. |
+| push to `main` | verify → publish `ghcr.io/<owner>/<repo>:sha-abc1234` (and `<repo>/candle-service:sha-abc1234`). No deploy. |
 | push tag `v*` | verify → publish `:v1.0.0` → **deploy that tag** |
 | manual dispatch | deploy an already-published tag you name |
 
@@ -526,8 +531,11 @@ and memory limits live there. Keep instance-specific settings in `.env`, not in 
 files; local edits to them are overwritten (the previous copies are kept as
 `.docker-compose*.prev` and restored on rollback).
 
-Make the package readable by the instance: GHCR packages default to private, so make it
-public (Packages → market-data-gateway → Settings → Change visibility). The deploy script
+Make the packages readable by the instance: GHCR packages default to private, so make both
+public (Packages → market-data-gateway → Settings → Change visibility, and the same for
+`market-data-gateway/candle-service`, which the first CD run after it was added creates).
+Until the candle package is public, a deploy stops at the pull with a message saying so,
+and leaves the running stack untouched. The deploy script
 deliberately passes no registry credentials: over SSM every command is kept in the command
 history, and a token passed in would be stored there.
 
@@ -560,6 +568,13 @@ within ~3 minutes it restores both and fails the run.
 ```bash
 ssh ec2-user@<host>
 cd /opt/market-data-gateway
-echo "GATEWAY_IMAGE=ghcr.io/<owner>/market-data-gateway:v1.0.0" >> .env
+bash deploy/deploy.sh ghcr.io/<owner>/market-data-gateway:v1.4.0 v1.4.0
+```
+
+Or without the script (it is what keeps the compose files and both images in step):
+
+```bash
+echo "GATEWAY_IMAGE=ghcr.io/<owner>/market-data-gateway:v1.4.0" >> .env
+echo "CANDLES_IMAGE=ghcr.io/<owner>/market-data-gateway/candle-service:v1.4.0" >> .env
 docker compose up -d      # COMPOSE_FILE and COMPOSE_PROFILES come from .env
 ```

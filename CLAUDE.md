@@ -164,6 +164,28 @@ Uses a fresh `boto3.session.Session`, never the module default (it cached test c
 and sent them to real AWS), and passes `AWS_REGION` explicitly (boto3 alone reads only
 `AWS_DEFAULT_REGION`). `stop` requires `--yes`.
 
+## candle-service
+
+A **separate consumer** (its own Maven project, image and CI job; not a module of the
+gateway's build): reads `normalized-market-data`, publishes one-minute OHLCV candles to
+`candles-1m` (compact,delete, keyed `{exchange}:{symbol}:{openTime}`). Plain Java 21 +
+kafka-clients + Jackson, no Spring. Contract: `candle-service/asyncapi.yaml`. Its
+`ContractExamplesTest` parses the gateway's `asyncapi.yaml` examples, so a contract change
+the consumer can't read fails CI. `mvn -f candle-service/pom.xml clean verify` (25 tests, 85% gate).
+
+- Candles are a pure function of the distinct trades in the minute (dedup by `eventId`,
+  open/close by execution time then numeric trade id). Never arrival order.
+- No committed offsets, `assign` not a group: on start it seeks back `CANDLE_RETENTION` (1 h)
+  + `CLOCK_SKEW_MARGIN` (1 min) and publishes **nothing** until caught up with the end offsets
+  seen at start. Resuming from an offset would publish partial candles over correct ones.
+- Late trades correct their candle within the window; older ones are `too_late`, not applied.
+- Publishes changed candles at most once per `PUBLISH_INTERVAL` (1 s); flushes and retries on failure.
+- Memory: `UuidSet` (raw longs) for the per-candle seen-ids, not `HashSet<UUID>`
+  (123 → 99 MB peak at 500k trades together with -Xmx40m). Limit 112m keeps compose limits under 1 GB.
+- Released with the gateway: same tag, image `<gateway image path>/candle-service:<tag>`;
+  `deploy.sh` derives `CANDLES_IMAGE`, pulls/health-checks/rolls back both, and drops the line
+  for releases whose compose files have no candle service. The GHCR package must be public.
+
 ## infra (Terraform)
 
 The AWS setup (instance, security group, the three IAM identities, the GitHub OIDC provider)
@@ -210,5 +232,6 @@ the PNGs. Keep diagrams under ~800 px natural width (GitHub's column is ~830 px)
   + `duckdns-update.timer` (boot + every 15 min) repoint DuckDNS from the instance itself via IMDSv2;
   install steps in deploy/README.md §5c. Token comes from `.env`, goes to curl on stdin, never logged.
 - Memory budget (limits/observed 2026-10-10): redpanda 320m/~270m (`--memory 200M`), gateway 400m/~260m
-  (302m peak under load test), console 128m/~95m, caddy 32m/~15m. Whole stack ~6.4% of one core at ~19 events/s. Topic retention 24h (~1 GB/day at ~25 events/s).
+  (302m peak under load test), console 128m/~95m, caddy 32m/~15m, candle-service 112m/~80m
+  (measured 2026-12-14; 99m peak). Limits sum to 992m: keep them under 1 GB. Whole stack ~6.4% of one core at ~19 events/s. Topic retention 24h (~1 GB/day at ~25 events/s).
   Disk also holds the `gateway-state` volume: saved trade positions plus the spill buffer (empty normally, capped at 256 MB during a broker outage).
